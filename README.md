@@ -1,96 +1,61 @@
 # DecisionCheckpoint
 
-**Semantic risk & delegation checks for high-impact actions**
+DecisionCheckpoint is an API-first control point that sits between intent and execution in automated systems.
 
-DecisionCheckpoint is a small, API-first service that helps systems decide **when an action should proceed automatically and when a human must be involved**.
+It evaluates the context and semantic risk of high-impact actions and returns one of three outcomes:
 
-It is designed for environments where automation (including AI) is increasing, but mistakes are costly, irreversible, or hard to explain after the fact.
+- allow — proceed automatically
+- review — pause and require human approval
+- block — do not proceed
 
----
-
-## What DecisionCheckpoint does
-
-Before a high-impact action is executed, DecisionCheckpoint evaluates its **context**, applies **policy**, and returns a clear recommendation:
-
-- **allow** – proceed automatically  
-- **review** – pause and require human approval  
-- **block** – do not proceed  
-
-Every decision includes a human-readable explanation suitable for review or audit.
-
-DecisionCheckpoint does **not** decide *what* to do.  
-It decides **when humans must decide**.
+DecisionCheckpoint does not decide what to do.
+It decides when humans must decide.
 
 ---
 
-## What this is not
+## What it is
 
-- ❌ Not an AI governance dashboard  
-- ❌ Not a model wrapper or prompt tool  
-- ❌ Not a replacement for human judgment  
-- ❌ Not a “single pane of glass” platform  
+- A synchronous API used in execution paths
+- A decision gate for high-impact or irreversible actions
+- A control plane for automation, agents, and pipelines
 
-DecisionCheckpoint is infrastructure.  
-It integrates into existing workflows and execution paths.
+## What it is not
+
+- A governance dashboard
+- A workflow engine
+- A model wrapper or AI agent
+- A UI-heavy platform
+
+DecisionCheckpoint is infrastructure.
+
+---
+
+## Mental model
+
+Intent → DecisionCheckpoint → Execute / Pause / Block
+
+DecisionCheckpoint is called before an action executes.
+The caller is responsible for enforcing the response.
 
 ---
 
 ## Where it fits
 
-DecisionCheckpoint sits **between intent and execution**:
-
-
-Typical integration points include:
+Typical synchronous call sites include:
 
 - CI/CD pipelines (pre-deploy checks)
 - AI agent tool execution
 - Backend services before sensitive operations
-- Approval and escalation workflows
-
-The API is called synchronously, and execution systems act on the response.
+- Approval or escalation workflows
 
 ---
 
-## Why this exists
+## Example use case: CI/CD deployment gate
 
-Most organizations already gate risky actions using:
+An automated pipeline wants to deploy to production.
+Before proceeding, it calls DecisionCheckpoint with contextual metadata.
 
-- manual approvals
-- Slack messages
-- tribal knowledge
-- brittle rules
-- post-incident audits
-
-These approaches do not scale with automation or AI.
-
-DecisionCheckpoint replaces implicit, inconsistent judgment with a **consistent, explainable decision checkpoint** that:
-
-- uses existing context (no new forms)
-- applies explicit, versioned policy
-- produces an auditable record automatically
-
----
-
-## Example use case: CI/CD
-
-Before deploying to production:
-
-1. A pipeline sends contextual metadata to DecisionCheckpoint
-2. DecisionCheckpoint evaluates semantic risk and policy
-3. The pipeline gates execution based on the response
-
-Result:
-- low-risk changes flow automatically
-- high-risk changes pause for review
-- every decision is logged with rationale
-
----
-
-## API overview (v1)
-
-### `POST /decision/check`
-
-**Request (example)**
+### Request
 
 ```json
 {
@@ -104,12 +69,58 @@ Result:
     "customer_impact": "external"
   }
 }
+```
+### Call the API
 
+```bash
+curl -X POST https://api.decisioncheckpoint.com/v1/decision/check \
+  -H "Content-Type: application/json" \
+  -d @payload.json
+```
 
+### Example response
+
+```json
 {
-  "decision": "require_review",
+  "decision": "review",
   "risk_score": 78,
   "confidence": 0.86,
   "reason": "High blast radius combined with low reversibility",
   "policy": "prod_deployments_v1"
 }
+
+```
+
+### Policy model (illustrative)
+
+```bash
+id: prod_deployments_v1
+rules:
+  - when:
+      environment: production
+      reversibility: low
+    decision: review
+```
+
+### GitHub Actions example (simplified)
+
+```bash
+jobs:
+  decision-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Decision Checkpoint
+        shell: bash
+        run: |
+          RESPONSE=$(curl -s -X POST https://api.decisioncheckpoint.com/v1/decision/check \
+            -H "Content-Type: application/json" \
+            -d @payload.json)
+
+          DECISION=$(echo "$RESPONSE" | jq -r '.decision')
+
+          if [ "$DECISION" = "block" ]; then
+            echo "Deployment blocked by DecisionCheckpoint"
+            exit 1
+          fi
+
+```
